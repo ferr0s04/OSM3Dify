@@ -36,6 +36,7 @@ from osm3d.domain.models import (
     Source,
     TopologyMode,
 )
+from osm3d.export.s3db_tags import flat_if_negligible
 from osm3d.geometry import axis_difference_deg, direction_difference_deg
 from osm3d.geometry_edits import GeometryEdits
 from osm3d.reconstruction.roof_models import LocalFrame
@@ -395,7 +396,7 @@ def apply_overrides(
     facade = part.facade_colour
     if ov.building_colour:
         facade = Estimate[str](value=ov.building_colour.lower(), confidence=1.0, source=manual)
-    return part.model_copy(
+    corrected = part.model_copy(
         update={
             "height": est(height, part.height, ov.height is not None),
             "min_height": ov.min_height if ov.min_height is not None else part.min_height,
@@ -403,6 +404,8 @@ def apply_overrides(
             "facade_colour": facade,
         }
     )
+    # roof:height que arredonda a 0 (p.ex. corrigido para 0): o telhado é plano.
+    return flat_if_negligible(corrected)
 
 
 def apply_review(b: Building, review: Review | None) -> Building:

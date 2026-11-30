@@ -59,8 +59,15 @@ SIDE_HIPPED_RIDGE_RATIOS = tuple(round(r, 2) for r in np.arange(0.30, 0.951, 0.0
 GABLED_RIDGE_OFFSETS = (-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3)
 # hipped assimétrico: comprimento de cada ponta (fração de a). Testado só quando a
 # melhor hipótese é hipped ou side_hipped (refinamento): uma ponta curta e outra longa
-# é um hipped, não um side_hipped (que tem uma empena vertical).
+# é um hipped, não um side_hipped (que tem uma empena vertical) — se os pontos mostram a
+# ponta curta. Se não a distinguem de uma empena (ver SIDE_HIPPED_EQUIVALENT), é side_hipped.
 ASYMMETRIC_HIP_FRACTIONS = (0.05, *(round(r, 2) for r in np.arange(0.1, 0.951, 0.1)))
+# hipped assimétrico vencedor com uma ponta tão curta que o side_hipped com a mesma
+# cumeeira e a mesma ponta longa explica os pontos quase igual (perda truncada até +5 %):
+# é side_hipped (o 3D mostra uma empena; um renderizador desenharia duas pontas iguais).
+# Calibrado em Gião/Vairão: pontas curtas até ~25 % da longa dão 0,85-1,02; pontas
+# parecidas (hipped verdadeiros) 1,3-6.
+SIDE_HIPPED_EQUIVALENT = 1.05
 # Custo a priori das formas raras, como melhoria relativa mínima da perda truncada
 # (score += n·ln(1 + m)): side_hipped tem de explicar os pontos ≥ 8 % melhor do que um
 # hipped/gabled, round ≥ 10 % melhor do que as águas retas.
@@ -451,10 +458,39 @@ def fit_roof(
     if best.rmse_m > params.max_rmse_m or best.inlier_ratio < params.min_inlier_ratio:
         return _unknown(xyz, ground_z, params, results)
 
-    rival = next((r for r in results if r.shape is not best.shape), None)
-    delta = math.inf if rival is None else rival.score - best.score
+    # Confiança: a vencedora pela pontuação contra a melhor de outra forma (a troca de um
+    # hipped com uma ponta nula pelo side_hipped equivalente não é outra forma a competir).
+    scored = best
+    if RoofShape.SIDE_HIPPED in params.candidates and (side := _as_side_hipped(best, xyz, params)):
+        best = side
+        results = [side, *results]
+    rival = next((r for r in results if r.shape not in (scored.shape, best.shape)), None)
+    delta = math.inf if rival is None else rival.score - scored.score
     shape_conf = 1.0 - math.exp(-delta / _CONFIDENCE_SCALE)
     return _roof_fit(best, results, len(xyz), ground_z, params, shape_conf)
+
+
+def _as_side_hipped(best: FitResult, xyz: Array, params: FitParams) -> FitResult | None:
+    """O side_hipped equivalente a um hipped assimétrico com uma ponta sem expressão nos
+    pontos (mesma cumeeira e ponta longa, a curta passa a empena), ou None."""
+    hyp = best.hypothesis
+    if best.shape is not RoofShape.HIPPED or not hyp.ridge_shift or hyp.skeleton is not None:
+        return None
+    if hyp.ridge_ratio is None:
+        return None
+    a = hyp.frame.half_length
+    r, c = hyp.ridge_ratio * a, hyp.ridge_shift * a
+    hip_pos, hip_neg = a - (c + r), a + (c - r)
+    long_hip, flip = (hip_pos, False) if hip_pos >= hip_neg else (hip_neg, True)
+    ratio = 1.0 - long_hip / (2 * a)
+    if not 0.0 <= ratio < 1.0:
+        return None
+    side = _evaluate(
+        Hypothesis(RoofShape.SIDE_HIPPED, hyp.frame, flip, ridge_ratio=ratio), xyz, params
+    )
+    if side is None or side.rss > best.rss * SIDE_HIPPED_EQUIVALENT:
+        return None
+    return side
 
 
 # Ajuste a uma superfície conhecida: toda a grelha da cumeeira (sem os limites de

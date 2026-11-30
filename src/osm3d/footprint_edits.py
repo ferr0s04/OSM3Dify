@@ -148,7 +148,7 @@ class FootprintRefitter:
         from osm3d.appearance.roof_colours import BUILDING_CLASS
         from osm3d.geospatial.point_clouds import assign_points
         from osm3d.geospatial.raster import DtmMosaic
-        from osm3d.reconstruction.building import reconstruct_building
+        from osm3d.reconstruction.building import flatten_negligible_roofs, reconstruct_building
         from osm3d.validation.quality import check_building
 
         cfg = self.cfg
@@ -182,6 +182,7 @@ class FootprintRefitter:
         with ExitStack() as stack:
             dtm = stack.enter_context(DtmMosaic(dtm_paths))
             built, _ = reconstruct_building(probe, pts, dtm, offset, cfg)
+            built = flatten_negligible_roofs(built, cfg)
             if built.parts:
                 orthos = self.ortho_paths()
                 ortho = None

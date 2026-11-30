@@ -37,6 +37,7 @@ from osm3d.domain.models import (
     RoofModel,
     RoofShape,
 )
+from osm3d.export.s3db_tags import flat_if_negligible
 from osm3d.geospatial.point_clouds import PointSet, assign_points, read_points
 from osm3d.geospatial.raster import DtmMosaic, sample_ground_elevation, wall_foot_profile
 from osm3d.geospatial.registration import estimate_tile_offset
@@ -230,6 +231,16 @@ def reconstruct_building(
                 update=update | {"qa_flags": flags, "parts": fitted.fitted, "layout": fitted}
             ), fit
     return building.model_copy(update=update | {"qa_flags": flags, "parts": [part]}), fit
+
+
+def flatten_negligible_roofs(b: Building, cfg: Config) -> Building:
+    """Partes com roof:height que arredonda a 0 na exportação ficam com telhado plano
+    (ver ``flat_if_negligible``): forma, tags e modelo 3D coincidem."""
+    step = cfg.export.roof_height_rounding_m
+    parts = [flat_if_negligible(p, step) for p in b.parts]
+    if all(p is q for p, q in zip(parts, b.parts, strict=True)):
+        return b
+    return b.model_copy(update={"parts": parts})
 
 
 def attached_clusters(footprints: list[BaseGeometry], gap_m: float = 0.3) -> list[list[int]]:
@@ -719,5 +730,7 @@ def reconstruct_area(
             same = harmonize_attached(tile_results, point_sets, cfg)
             if progress and same:
                 progress(f"  quadrícula {tile}: {same} encostados com alturas igualadas")
+            # Depois dos telhados partilhados e das alturas igualadas (que mudam roof:height).
+            tile_results = [flatten_negligible_roofs(b, cfg) for b in tile_results]
             results.extend(tile_results)
     return results, reports

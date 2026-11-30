@@ -119,3 +119,15 @@ def test_mesh(fitted: Building) -> None:
     assert np.allclose(flat.vertices[:, 2], 7.0)
     js = roof.to_json((CX, CY, 100.0))
     assert len(js["vertices"]) == 3 * len(roof.vertices)
+
+
+def test_override_roof_height_zero_makes_it_flat(fitted: Building) -> None:
+    # Corrigir o roof:height para 0 num telhado com forma: fica plano (forma, tags, 3D).
+    before = fitted.parts[0]
+    top = fitted.ground_elevation_m + before.height.value  # type: ignore[operator]
+    part = apply_overrides(fitted, before, Overrides(roof_height=0.0))
+    assert part.roof.shape.value is RoofShape.FLAT and part.roof.height is None
+    assert part.roof.model is not None and part.roof.model.roof_height == 0.0
+    assert part.roof.model.eave_z == pytest.approx(top)  # plano no topo: a altura fica
+    assert part.height.value == pytest.approx(before.height.value)
+    assert "roof:height" not in part_to_tags(part)

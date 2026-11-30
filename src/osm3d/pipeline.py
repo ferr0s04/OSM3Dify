@@ -578,8 +578,10 @@ def refresh_context(
 
 # Versão dos candidatos: outra = refazer (a 2 deixou de detetar edifícios só pelo LiDAR;
 # a 3 iguala as alturas dos encostados com o mesmo telhado e dá a cada casa de um telhado
-# contínuo a forma que as tags dela desenham).
-CANDIDATES_VERSION = 3
+# contínuo a forma que as tags dela desenham; a 4 passa a side_hipped os hipped com uma
+# ponta sem expressão nos pontos; a 5 passa a flat os telhados com roof:height que
+# arredonda a 0).
+CANDIDATES_VERSION = 5
 
 
 def _run_candidates(

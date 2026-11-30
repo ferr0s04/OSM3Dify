@@ -102,3 +102,15 @@ def test_roof_colour_option_off() -> None:
     assert "roof:colour" not in part_to_tags(part, off)
     part.roof.colour = Estimate[str](value="#aa3311", confidence=1.0, source=Source.MANUAL)
     assert part_to_tags(part, off)["roof:colour"] == "#aa3311"
+
+
+@pytest.mark.parametrize("shape", [RoofShape.SIDE_HIPPED, RoofShape.GABLED, RoofShape.SKILLION])
+def test_roof_height_rounding_to_zero_is_flat(shape: RoofShape) -> None:
+    # roof:height 0,2 m arredonda a 0: sem forma nem roof:height (seria shape + height=0).
+    tags = part_to_tags(make_part(shape, roof_height=0.2, facing_azimuth_deg=30.0))
+    assert tags["roof:shape"] == "flat"
+    assert "roof:height" not in tags and "roof:direction" not in tags
+    assert "roof:orientation" not in tags
+    # 0,3 m arredonda a 0,5: fica.
+    tags = part_to_tags(make_part(shape, roof_height=0.3, facing_azimuth_deg=30.0))
+    assert tags["roof:shape"] == shape.value and tags["roof:height"] == "0.5"

@@ -49,9 +49,55 @@ def format_metres(value: float, step: float) -> str:
     return "0" if text in ("", "-0") else text
 
 
+def negligible_roof_height(value: float, step: float) -> bool:
+    """roof:height que, arredondado como na exportação, dá 0 (p.ex. < 0,25 m a 0,5 m)."""
+    return round(value / step) == 0 if step > 0 else value <= 0
+
+
+def flat_if_negligible(
+    part: BuildingPart, step: float = TagPolicy.roof_height_rounding_m
+) -> BuildingPart:
+    """Telhado com forma (gabled, side_hipped…) mas roof:height que arredonda a 0: é plano.
+
+    As tags diriam p.ex. ``roof:shape=side_hipped`` + ``roof:height=0``; fica
+    ``roof:shape=flat`` sem roof:height (nem direção). O modelo 3D fica plano no topo (a
+    altura do edifício não muda)."""
+    roof = part.roof
+    if (
+        roof.shape.value in (RoofShape.FLAT, RoofShape.UNKNOWN)
+        or roof.height is None
+        or not negligible_roof_height(roof.height.value, step)
+    ):
+        return part
+    model = roof.model
+    if model is not None:
+        model = model.model_copy(
+            update={
+                "eave_z": model.eave_z + model.roof_height,
+                "roof_height": 0.0,
+                "flip": False,
+                "ridge_ratio": None,
+                "ridge_offset": None,
+                "ridge_shift": None,
+                "skeleton": False,
+            }
+        )
+    flat = roof.model_copy(
+        update={
+            "shape": roof.shape.model_copy(update={"value": RoofShape.FLAT}),
+            "height": None,
+            "ridge_azimuth_deg": None,
+            "facing_azimuth_deg": None,
+            "model": model,
+        }
+    )
+    return part.model_copy(update={"roof": flat})
+
+
 def part_to_tags(part: BuildingPart, policy: TagPolicy | None = None) -> dict[str, str]:
     """Tags S3DB para uma parte (ou para o contorno, num edifício de uma só parte)."""
     policy = policy or TagPolicy()
+    part = flat_if_negligible(part, policy.roof_height_rounding_m)
     tags: dict[str, str] = {
         "height": format_metres(part.height.value, policy.height_rounding_m),
     }
